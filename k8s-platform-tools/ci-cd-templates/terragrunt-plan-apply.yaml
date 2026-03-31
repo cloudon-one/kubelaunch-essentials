@@ -422,10 +422,10 @@ jobs:
             echo "Processing directory: $dir"
             
             echo "Running terragrunt init..."
-            terragrunt init --terragrunt-non-interactive --terragrunt-working-dir "$dir"
+            terragrunt run --non-interactive --working-dir "$dir" -- init
             
             echo "Running terragrunt validate..."
-            terragrunt validate --terragrunt-working-dir "$dir"
+            terragrunt run --working-dir "$dir" -- validate
           done
 
       - name: Run TFLint
@@ -441,7 +441,7 @@ jobs:
         run: |
           echo '${{ needs.pre-checks.outputs.terraform_dirs }}' | jq -r '.[]' | while read -r dir; do
             echo "Running terragrunt plan in $dir"
-            terragrunt plan --terragrunt-non-interactive --terragrunt-working-dir "$dir"
+            terragrunt run --non-interactive --working-dir "$dir" -- plan
           done
 
       - name: Request Apply Approval
@@ -469,7 +469,7 @@ jobs:
         run: |
           echo "$TERRAGRUNT_DIRS" | while read -r dir; do
             echo "Running terragrunt apply in $dir"
-            terragrunt run-all apply --terragrunt-non-interactive --terragrunt-working-dir "$dir"
+            terragrunt run -a --non-interactive --working-dir "$dir" -- apply
           done
 
       - name: Notify on Completion

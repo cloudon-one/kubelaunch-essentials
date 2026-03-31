@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/Terraform-%3E%3D1.5.0-844FBA?logo=terraform" alt="Terraform">
-  <img src="https://img.shields.io/badge/Terragrunt-%3E%3D0.68.4-5C4EE5?logo=terragrunt" alt="Terragrunt">
+  <img src="https://img.shields.io/badge/Terraform-%3E%3D1.12.0-844FBA?logo=terraform" alt="Terraform">
+  <img src="https://img.shields.io/badge/Terragrunt-%3E%3D1.0.0-5C4EE5?logo=terragrunt" alt="Terragrunt">
   <img src="https://img.shields.io/badge/AWS-EKS-FF9900?logo=amazon-aws" alt="AWS EKS">
   <img src="https://img.shields.io/badge/Kubernetes-Platform-326CE5?logo=kubernetes&logoColor=white" alt="Kubernetes">
   <img src="https://img.shields.io/badge/Security-Hardened-green?logo=shield" alt="Security">
@@ -74,23 +74,23 @@ graph TB
 
 | Layer | Component | Version | Purpose |
 |-------|-----------|---------|---------|
-| **Core Platform** | Karpenter | v0.32.x | Node auto-provisioning |
+| **Core Platform** | Karpenter | v1.10.0 | Node auto-provisioning |
 | | External DNS | - | DNS automation |
-| | Cert Manager | v1.13.x | Certificate lifecycle |
-| | External Secrets | v0.9.9 | AWS Secrets sync |
-| **Service Mesh** | Istio | v1.19.x | mTLS, traffic management |
-| | Kong Gateway | v3.5.x | API gateway |
-| | Jaeger | - | Distributed tracing |
-| **Security** | Kyverno | v3.1.0 | Admission control (4 policies) |
-| | Falco | v4.0.0 | Runtime threat detection (eBPF) |
-| | Velero | v5.1.0 | Backup & disaster recovery |
-| **Observability** | Loki Stack | - | Log aggregation |
-| | Kubecost | - | FinOps / cost monitoring |
-| | Compliance Scanner | v0.9.0 | CIS 1.8 benchmark scanning |
-| **Platform Tools** | ArgoCD | v2.7.x | GitOps deployment |
+| | Cert Manager | v1.20.0 | Certificate lifecycle |
+| | External Secrets | v2.2.0 | AWS Secrets sync |
+| **Service Mesh** | Istio | v1.29.1 | mTLS, traffic management |
+| | Kong Gateway | v3.9.1 | API gateway |
+| | Jaeger | v2.16.0 | Distributed tracing |
+| **Security** | Kyverno | v3.7.1 | Admission control (4 policies) |
+| | Falco | v8.0.1 | Runtime threat detection (eBPF) |
+| | Velero | v12.0.0 | Backup & disaster recovery |
+| **Observability** | Loki Stack | v3.7.1 | Log aggregation |
+| | Kubecost | v3.0.3 | FinOps / cost monitoring |
+| | Compliance Scanner | v1.2.0 | CIS 1.8 benchmark scanning |
+| **Platform Tools** | ArgoCD | v3.3.6 | GitOps deployment |
 | | Atlantis | - | Terraform PR automation |
-| | Vault | v1.15.x | Secrets management |
-| | Airflow | v2.7.1 | Workflow orchestration |
+| | Vault | v1.21.4 | Secrets management |
+| | Airflow | v3.1.8 | Workflow orchestration |
 | **AWS Infra** | State Backend | - | S3 + DynamoDB + KMS |
 | | GitHub OIDC | - | Federated CI/CD auth |
 | | Secrets Rotation | - | Lambda auto-rotation |
@@ -131,8 +131,8 @@ graph TB
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Terraform | >= 1.9.8 | Infrastructure provisioning |
-| Terragrunt | >= 0.68.4 | Configuration orchestration |
+| Terraform | >= 1.12.2 | Infrastructure provisioning |
+| Terragrunt | >= 1.0.0 | Configuration orchestration |
 | AWS CLI | v2 | AWS authentication |
 | kubectl | >= 1.28 | Cluster access |
 | Helm | v3.x | Chart management |
@@ -150,11 +150,11 @@ cd ../github-oidc && terragrunt apply
 cd ../external-secrets-iam && terragrunt apply
 
 # 3. Deploy platform layers (in order)
-cd ../../k8s-platform-tools/core-platform && terragrunt run-all apply
-cd ../service-mesh && terragrunt run-all apply
-cd ../security && terragrunt run-all apply
-cd ../observability && terragrunt run-all apply
-cd ../platform-tools && terragrunt run-all apply
+cd ../../k8s-platform-tools/core-platform && terragrunt run -a -- apply
+cd ../service-mesh && terragrunt run -a -- apply
+cd ../security && terragrunt run -a -- apply
+cd ../observability && terragrunt run -a -- apply
+cd ../platform-tools && terragrunt run -a -- apply
 
 # 4. Deploy operational security
 cd ../../aws-infrastructure/security-audit-automation && terragrunt apply
@@ -165,11 +165,11 @@ cd ../secrets-rotation-lambda && terragrunt apply
 
 ```bash
 cd k8s-platform-tools
-terragrunt run-all destroy --terragrunt-working-dir platform-tools
-terragrunt run-all destroy --terragrunt-working-dir observability
-terragrunt run-all destroy --terragrunt-working-dir security
-terragrunt run-all destroy --terragrunt-working-dir service-mesh
-terragrunt run-all destroy --terragrunt-working-dir core-platform
+terragrunt run -a --working-dir platform-tools -- destroy
+terragrunt run -a --working-dir observability -- destroy
+terragrunt run -a --working-dir security -- destroy
+terragrunt run -a --working-dir service-mesh -- destroy
+terragrunt run -a --working-dir core-platform -- destroy
 ```
 
 ---
@@ -252,7 +252,7 @@ Workflow Dispatch → OIDC Auth → Init → Validate → Plan → [Approval] �
 | Environments | dev, qa, prod (selectable) |
 | Approval | Required before apply via GitHub Issues |
 | Artifacts | Plan output stored 30 days |
-| Tools | Terraform 1.9.8, Terragrunt 0.68.4 |
+| Tools | Terraform 1.12.2, Terragrunt 1.0.0 |
 
 ### Reusable Templates (`k8s-platform-tools/ci-cd-templates/`)
 
