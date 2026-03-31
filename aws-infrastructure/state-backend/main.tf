@@ -87,6 +87,10 @@ resource "aws_dynamodb_table" "terraform_locks" {
       ManagedBy = "Terraform"
     }
   )
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # S3 Bucket for Access Logs

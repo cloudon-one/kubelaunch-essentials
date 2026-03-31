@@ -3,7 +3,14 @@ include "common" {
 }
 
 terraform {
-  source = "git::https://git@github.com/cloudon-one/k8s-platform-modules.git//k8s-platform-jeager?ref=dev"
+  source = "git::https://git@github.com/cloudon-one/k8s-platform-modules.git//k8s-platform-jaeger?ref=dev"
+}
+
+dependency "istio" {
+  config_path = "../istio"
+  mock_outputs = {
+    namespace = "istio-system"
+  }
 }
 
 locals {

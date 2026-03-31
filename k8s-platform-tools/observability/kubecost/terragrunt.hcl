@@ -6,12 +6,19 @@ terraform {
   source = "git::https://git@github.com/cloudon-one/k8s-platform-modules.git//k8s-platform-kubecost?ref=dev"
 }
 
+dependency "karpenter" {
+  config_path = "../../core-platform/karpenter"
+  mock_outputs = {
+    namespace = "karpenter"
+  }
+}
+
 locals {
   platform_vars = yamldecode(file(find_in_parent_folders("platform_vars.yaml")))
   tool          = basename(get_terragrunt_dir())
 }
 
-  inputs = merge(
+inputs = merge(
     local.platform_vars.Platform.Tools[local.tool].inputs,
     {
       cluster_name = local.platform_vars.common.eks_cluster_name  

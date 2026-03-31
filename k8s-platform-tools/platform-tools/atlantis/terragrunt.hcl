@@ -11,7 +11,7 @@ locals {
   tool          = basename(get_terragrunt_dir())
 }
 
-  inputs = merge(
+inputs = merge(
     local.platform_vars.Platform.Tools[local.tool].inputs,
     {
     }

@@ -194,7 +194,7 @@ jobs:
           fi
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.28.0
         if: inputs.enable_vulnerability_scan && inputs.docker_push
         with:
           image-ref: ${{ inputs.docker_registry }}/${{ inputs.app_name }}:${{ steps.docker-image-tag.outputs.image_tag }}

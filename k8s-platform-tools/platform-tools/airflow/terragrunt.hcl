@@ -20,6 +20,3 @@ inputs = merge(
     eks_cluster_name    = local.platform_vars.common.eks_cluster_name
   }
 )
-
-
-  
