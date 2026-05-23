@@ -1,29 +1,13 @@
-terraform {
-  required_version = ">= 1.12.0"
-
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 6.0"
-    }
-  }
-}
-
 data "aws_caller_identity" "current" {}
 
-# GitHub OIDC Provider
-resource "aws_iam_openid_connect_provider" "github" {
+data "tls_certificate" "github" {
   url = "https://token.actions.githubusercontent.com"
+}
 
-  client_id_list = [
-    "sts.amazonaws.com"
-  ]
-
-  # GitHub Actions OIDC thumbprints (updated as of 2024)
-  thumbprint_list = [
-    "6938fd4d98bab03faadb97b34396831e3780aea1",
-    "1c58a3a8518e8759bf075b76b750d4f2df264fcd"
-  ]
+resource "aws_iam_openid_connect_provider" "github" {
+  url             = "https://token.actions.githubusercontent.com"
+  client_id_list  = ["sts.amazonaws.com"]
+  thumbprint_list = [data.tls_certificate.github.certificates[0].sha1_fingerprint]
 
   tags = merge(
     var.tags,
@@ -35,10 +19,9 @@ resource "aws_iam_openid_connect_provider" "github" {
   )
 }
 
-# IAM Role for GitHub Actions - Terraform Operations
 resource "aws_iam_role" "github_actions_terraform" {
   name                 = "github-actions-terraform"
-  max_session_duration = 3600  # 1 hour
+  max_session_duration = 3600
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -74,7 +57,6 @@ resource "aws_iam_role" "github_actions_terraform" {
   )
 }
 
-# Least-Privilege Policy for Terraform Operations
 resource "aws_iam_policy" "github_actions_terraform" {
   name        = "GitHubActionsTerraformAccess"
   description = "Least-privilege policy for Terraform/Terragrunt operations via GitHub Actions"
@@ -82,7 +64,6 @@ resource "aws_iam_policy" "github_actions_terraform" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      # S3 State Backend Access
       {
         Sid    = "TerraformStateS3ListBucket"
         Effect = "Allow"
@@ -106,7 +87,6 @@ resource "aws_iam_policy" "github_actions_terraform" {
           "${bucket}/*"
         ]
       },
-      # DynamoDB State Locking
       {
         Sid    = "TerraformStateLocking"
         Effect = "Allow"
@@ -118,7 +98,6 @@ resource "aws_iam_policy" "github_actions_terraform" {
         ]
         Resource = var.dynamodb_table_arn
       },
-      # KMS for State Encryption
       {
         Sid    = "TerraformStateKMS"
         Effect = "Allow"
@@ -135,7 +114,6 @@ resource "aws_iam_policy" "github_actions_terraform" {
           }
         }
       },
-      # EKS Cluster Read Access
       {
         Sid    = "EKSClusterReadAccess"
         Effect = "Allow"
@@ -149,7 +127,6 @@ resource "aws_iam_policy" "github_actions_terraform" {
         ]
         Resource = "*"
       },
-      # IAM Role Read Access
       {
         Sid    = "IAMRoleReadAccess"
         Effect = "Allow"
@@ -165,7 +142,6 @@ resource "aws_iam_policy" "github_actions_terraform" {
         ]
         Resource = "*"
       },
-      # IAM Role Management (limited to environment-prefixed roles)
       {
         Sid    = "IAMRoleManagement"
         Effect = "Allow"
@@ -182,12 +158,10 @@ resource "aws_iam_policy" "github_actions_terraform" {
           "iam:UpdateAssumeRolePolicy"
         ]
         Resource = [
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/dev-*",
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/qa-*",
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/prod-*"
+          for env in var.managed_role_env_prefixes :
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${env}-*"
         ]
       },
-      # IAM Policy Management
       {
         Sid    = "IAMPolicyManagement"
         Effect = "Allow"
@@ -201,14 +175,12 @@ resource "aws_iam_policy" "github_actions_terraform" {
         ]
         Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/*"
       },
-      # EC2 Read Access for VPC/Networking
       {
         Sid      = "EC2ReadAccess"
         Effect   = "Allow"
         Action   = ["ec2:Describe*"]
         Resource = "*"
       },
-      # Secrets Manager Read (for validation)
       {
         Sid    = "SecretsManagerRead"
         Effect = "Allow"
@@ -218,7 +190,6 @@ resource "aws_iam_policy" "github_actions_terraform" {
         ]
         Resource = "*"
       },
-      # Session Tagging
       {
         Sid      = "SessionTagging"
         Effect   = "Allow"
@@ -234,19 +205,4 @@ resource "aws_iam_policy" "github_actions_terraform" {
 resource "aws_iam_role_policy_attachment" "github_actions_terraform" {
   role       = aws_iam_role.github_actions_terraform.name
   policy_arn = aws_iam_policy.github_actions_terraform.arn
-}
-
-output "oidc_provider_arn" {
-  description = "ARN of the GitHub OIDC provider"
-  value       = aws_iam_openid_connect_provider.github.arn
-}
-
-output "role_arn" {
-  description = "ARN of the GitHub Actions Terraform role"
-  value       = aws_iam_role.github_actions_terraform.arn
-}
-
-output "role_name" {
-  description = "Name of the GitHub Actions Terraform role"
-  value       = aws_iam_role.github_actions_terraform.name
 }

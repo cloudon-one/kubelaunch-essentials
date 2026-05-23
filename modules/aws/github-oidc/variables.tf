@@ -1,16 +1,11 @@
 variable "github_org" {
   description = "GitHub organization name"
   type        = string
-  default     = "cloudon-one"
 }
 
 variable "allowed_repositories" {
   description = "List of repository names allowed to assume the role"
   type        = list(string)
-  default = [
-    "kubelaunch-essentials",
-    "k8s-platform-modules"
-  ]
 }
 
 variable "state_bucket_arns" {
@@ -31,6 +26,12 @@ variable "dynamodb_table_arn" {
     condition     = can(regex("^arn:aws:dynamodb:", var.dynamodb_table_arn))
     error_message = "Must be a valid DynamoDB table ARN."
   }
+}
+
+variable "managed_role_env_prefixes" {
+  description = "Environment prefixes for IAM roles this CI principal may manage"
+  type        = list(string)
+  default     = ["dev", "qa", "prod"]
 }
 
 variable "tags" {
