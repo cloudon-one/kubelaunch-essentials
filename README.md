@@ -1,283 +1,260 @@
-<p align="center">
-  <img src="https://img.shields.io/badge/Terraform-%3E%3D1.12.0-844FBA?logo=terraform" alt="Terraform">
-  <img src="https://img.shields.io/badge/Terragrunt-%3E%3D1.0.0-5C4EE5?logo=terragrunt" alt="Terragrunt">
-  <img src="https://img.shields.io/badge/AWS-EKS-FF9900?logo=amazon-aws" alt="AWS EKS">
-  <img src="https://img.shields.io/badge/Kubernetes-Platform-326CE5?logo=kubernetes&logoColor=white" alt="Kubernetes">
-  <img src="https://img.shields.io/badge/Security-Hardened-green?logo=shield" alt="Security">
-  <img src="https://img.shields.io/badge/License-MIT-blue" alt="License">
-</p>
-
 # KubeLaunch Essentials
 
-Production-ready Kubernetes platform on AWS EKS with integrated security controls, GitOps automation, service mesh, and observability — deployed entirely via Infrastructure as Code.
+<p align="left">
+  <img src="https://img.shields.io/badge/Terraform-1.12.2-844FBA?logo=terraform" alt="Terraform 1.12.2">
+  <img src="https://img.shields.io/badge/Terragrunt-1.0.0-5C4EE5?logo=terragrunt" alt="Terragrunt 1.0.0">
+  <img src="https://img.shields.io/badge/AWS-EKS-FF9900?logo=amazon-aws" alt="AWS EKS">
+  <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License">
+</p>
 
----
+Terragrunt configurations and reusable CI/CD templates for deploying a Kubernetes platform on AWS EKS. Bundles ArgoCD, Istio, Vault, Kong Gateway, security tooling (Kyverno, Falco, Velero), and observability (Loki, Kubecost, compliance scanning) behind a single source of configuration.
 
-## Table of Contents
+This repository contains the **environment instantiations** (Terragrunt) and **bootstrap infrastructure** (Terraform). The reusable Terraform modules consumed by the platform layers live in [`cloudon-one/k8s-platform-modules`](https://github.com/cloudon-one/k8s-platform-modules).
+
+## Contents
 
 - [Architecture](#architecture)
-- [Component Matrix](#component-matrix)
-- [Repository Structure](#repository-structure)
-- [Quick Start](#quick-start)
+- [Repository layout](#repository-layout)
+- [Components](#components)
+- [Prerequisites](#prerequisites)
+- [Bootstrap and deploy](#bootstrap-and-deploy)
 - [Configuration](#configuration)
-- [Security Hardening](#security-hardening)
-- [CI/CD Integration](#cicd-integration)
+- [CI/CD](#cicd)
 - [Operations](#operations)
 - [Troubleshooting](#troubleshooting)
-- [Documentation](#documentation)
+- [Further reading](#further-reading)
 - [Contributing](#contributing)
-
----
+- [License](#license)
 
 ## Architecture
 
 ```mermaid
 graph TB
-    subgraph AWS["AWS Infrastructure"]
-        OIDC["GitHub OIDC"] --> S3["S3 State Backend<br/>KMS + DynamoDB"]
-        Lambda["Secrets Rotation<br/>Lambda"] --> SM["Secrets Manager"]
-        Audit["Security Audit<br/>CloudWatch"]
+    subgraph AWS["AWS Foundation"]
+        OIDC["GitHub OIDC"]
+        S3["S3 / DynamoDB / KMS<br/>(Terraform state)"]
+        Lambda["Secrets Rotation"]
+        Audit["Security Audit"]
+        SM["Secrets Manager"]
     end
 
     subgraph Core["1. Core Platform"]
-        Karpenter["Karpenter"] & ExDNS["External DNS"] & CertMgr["Cert Manager"] & ExtSec["External Secrets"]
+        Karpenter & ExDNS["External DNS"] & CertMgr["Cert Manager"] & ExtSec["External Secrets"]
     end
 
     subgraph Mesh["2. Service Mesh"]
-        Istio["Istio mTLS"] & Kong["Kong Gateway"] & Jaeger["Jaeger"]
+        Istio & Kong & Jaeger
     end
 
     subgraph Sec["3. Security"]
-        Kyverno["Kyverno"] & Falco["Falco"] & Velero["Velero"]
+        Kyverno & Falco & Velero
     end
 
     subgraph Obs["4. Observability"]
-        Loki["Loki Stack"] & Kubecost["Kubecost"] & Compliance["CIS Scanner"]
+        Loki & Kubecost & Compliance["Compliance Scanner"]
     end
 
     subgraph Tools["5. Platform Tools"]
-        ArgoCD["ArgoCD"] & Atlantis["Atlantis"] & Vault["Vault"] & Airflow["Airflow"]
+        ArgoCD & Atlantis & Vault & Airflow
     end
 
+    OIDC --> S3
+    Lambda --> SM
     SM --> ExtSec
-    ExtSec --> ArgoCD & Vault
-    Kyverno -.->|Policy| Tools & Mesh
-    Falco -.->|Monitor| Core
-    Velero -.->|Backup| Tools
+    ExtSec --> ArgoCD
+    ExtSec --> Vault
 ```
 
-**Deployment order**: Core Platform -> Service Mesh -> Security -> Observability -> Platform Tools. Destroy in reverse.
+Layers deploy in numbered order; `dependency` blocks in each `terragrunt.hcl` enforce ordering. Destroy in reverse.
 
----
-
-## Component Matrix
-
-| Layer | Component | Version | Purpose |
-|-------|-----------|---------|---------|
-| **Core Platform** | Karpenter | v1.10.0 | Node auto-provisioning |
-| | External DNS | - | DNS automation |
-| | Cert Manager | v1.20.0 | Certificate lifecycle |
-| | External Secrets | v2.2.0 | AWS Secrets sync |
-| **Service Mesh** | Istio | v1.29.1 | mTLS, traffic management |
-| | Kong Gateway | v3.9.1 | API gateway |
-| | Jaeger | v2.16.0 | Distributed tracing |
-| **Security** | Kyverno | v3.7.1 | Admission control (4 policies) |
-| | Falco | v8.0.1 | Runtime threat detection (eBPF) |
-| | Velero | v12.0.0 | Backup & disaster recovery |
-| **Observability** | Loki Stack | v3.7.1 | Log aggregation |
-| | Kubecost | v3.0.3 | FinOps / cost monitoring |
-| | Compliance Scanner | v1.2.0 | CIS 1.8 benchmark scanning |
-| **Platform Tools** | ArgoCD | v3.3.6 | GitOps deployment |
-| | Atlantis | - | Terraform PR automation |
-| | Vault | v1.21.4 | Secrets management |
-| | Airflow | v3.1.8 | Workflow orchestration |
-| **AWS Infra** | State Backend | - | S3 + DynamoDB + KMS |
-| | GitHub OIDC | - | Federated CI/CD auth |
-| | Secrets Rotation | - | Lambda auto-rotation |
-| | Security Audit | - | CloudWatch monitoring |
-
----
-
-## Repository Structure
+## Repository layout
 
 ```
 .
-├── aws-infrastructure/              # AWS foundation (Terraform, local modules)
-│   ├── state-backend/               # S3 + DynamoDB + KMS for state
-│   ├── github-oidc/                 # GitHub Actions OIDC federation
-│   ├── external-secrets-iam/        # IRSA roles for External Secrets
-│   ├── secrets-rotation-lambda/     # Automated secrets rotation
-│   └── security-audit-automation/   # CloudWatch security monitoring
+├── aws-infrastructure/              AWS foundation (Terraform; bootstraps the platform)
+│   ├── state-backend/               S3 + DynamoDB + KMS for remote state
+│   ├── github-oidc/                 GitHub Actions OIDC federation
+│   ├── external-secrets-iam/        IRSA roles for External Secrets Operator
+│   ├── secrets-rotation-lambda/     Secrets Manager rotation Lambda
+│   └── security-audit-automation/   CloudWatch alarms and dashboard
 │
-├── k8s-platform-tools/              # Kubernetes platform (Terragrunt, remote modules)
-│   ├── core-platform/               # Karpenter, External DNS, Cert Manager, External Secrets
-│   ├── service-mesh/                # Istio, Kong, Jaeger
-│   ├── security/                    # Kyverno, Falco, Velero
-│   ├── observability/               # Loki, Kubecost, Compliance Scanner
-│   ├── platform-tools/              # ArgoCD, Atlantis, Vault, Airflow
-│   ├── ci-cd-templates/             # Reusable GitHub Actions workflows
-│   ├── github-actions-templates/    # Language-specific test coverage actions
-│   ├── common.hcl                   # Shared Terragrunt config (state, provider, versions)
-│   └── platform_vars.yaml           # Single source of truth for all config
+├── k8s-platform-tools/              Kubernetes platform (Terragrunt; consumes remote modules)
+│   ├── core-platform/               Karpenter, External DNS, Cert Manager, External Secrets
+│   ├── service-mesh/                Istio, Kong, Jaeger
+│   ├── security/                    Kyverno, Falco, Velero
+│   ├── observability/               Loki Stack, Kubecost, Compliance Scanner
+│   ├── platform-tools/              ArgoCD, Atlantis, Vault, Airflow
+│   ├── ci-cd-templates/             Reusable GitHub Actions workflows
+│   ├── github-actions-templates/    Per-language test coverage actions
+│   ├── common.hcl                   Shared Terragrunt config (backend, providers, versions)
+│   └── platform_vars.yaml           Single source of truth for all platform configuration
 │
-└── .github/workflows/               # OIDC-based CI/CD pipeline
+└── .github/workflows/
+    └── terragrunt-plan-apply-oidc.yaml   OIDC-authenticated plan/apply pipeline
 ```
 
----
+The `aws-infrastructure/*` modules are local Terraform; their `terragrunt.hcl` files use `source = "${get_terragrunt_dir()}"` and the `.tf` lives alongside. The `k8s-platform-tools/*` components reference remote modules at `github.com/cloudon-one/k8s-platform-modules?ref=dev` and contain only Terragrunt configuration.
 
-## Quick Start
+## Components
 
-### Prerequisites
+| Layer | Component | Purpose |
+| --- | --- | --- |
+| **Core Platform** | Karpenter | Node autoscaling |
+| | External DNS | DNS record automation |
+| | Cert Manager | TLS certificate lifecycle |
+| | External Secrets | Sync AWS Secrets Manager → Kubernetes |
+| **Service Mesh** | Istio | mTLS, traffic management |
+| | Kong Gateway | North-south API gateway |
+| | Jaeger | Distributed tracing |
+| **Security** | Kyverno | Admission control / policy enforcement |
+| | Falco | Runtime threat detection (eBPF) |
+| | Velero | Backup and disaster recovery |
+| **Observability** | Loki Stack | Log aggregation |
+| | Kubecost | Cost monitoring |
+| | Compliance Scanner | CIS benchmark scanning |
+| **Platform Tools** | ArgoCD | GitOps deployment |
+| | Atlantis | Terraform PR automation |
+| | Vault | Secrets management |
+| | Airflow | Workflow orchestration |
+| **AWS Foundation** | State Backend | S3 + DynamoDB + KMS |
+| | GitHub OIDC | Federated CI/CD authentication |
+| | Secrets Rotation Lambda | Automated rotation |
+| | Security Audit Automation | CloudWatch monitoring |
 
-| Tool | Version | Purpose |
-|------|---------|---------|
-| Terraform | >= 1.12.2 | Infrastructure provisioning |
-| Terragrunt | >= 1.0.0 | Configuration orchestration |
-| AWS CLI | v2 | AWS authentication |
-| kubectl | >= 1.28 | Cluster access |
-| Helm | v3.x | Chart management |
+Chart and image versions are declared in [`k8s-platform-tools/platform_vars.yaml`](k8s-platform-tools/platform_vars.yaml). That file is authoritative; this README does not duplicate them.
 
-### Deploy
+## Prerequisites
+
+| Tool | Version | Notes |
+| --- | --- | --- |
+| Terraform | `1.12.2` | Pinned in `.terraform-version` and CI |
+| Terragrunt | `1.0.0` | Pinned in `.terragrunt-version` and CI |
+| AWS CLI | v2 | For authentication and post-deploy verification |
+| kubectl | `>= 1.28` | Cluster access after EKS is up |
+| Helm | v3 | Required indirectly by remote modules |
+
+An AWS account with permissions to create IAM, S3, DynamoDB, KMS, Lambda, EKS, and VPC resources. Cluster-admin on the resulting EKS cluster is required for the platform layers.
+
+## Bootstrap and deploy
+
+The state backend is bootstrapped with raw Terraform because it cannot store its own state; its `terragrunt.hcl` declares `skip = true`. Subsequent components are managed by Terragrunt against that backend.
+
+1. **Edit configuration.** Set values in `k8s-platform-tools/platform_vars.yaml`. At minimum: `common.aws_region`, `common.aws_account_id`, `common.owner`, `common.statebucketsuffix`, `common.vpc_id`, `common.eks_cluster_name`.
+
+2. **Bootstrap state backend.**
+   ```bash
+   cd aws-infrastructure/state-backend
+   terraform init
+   terraform apply
+   ```
+
+3. **Bootstrap CI federation and IRSA.**
+   ```bash
+   cd ../github-oidc           && terragrunt apply
+   cd ../external-secrets-iam  && terragrunt apply
+   ```
+
+4. **Deploy platform layers in order.**
+   ```bash
+   cd ../../k8s-platform-tools/core-platform   && terragrunt run -a -- apply
+   cd ../service-mesh                          && terragrunt run -a -- apply
+   cd ../security                              && terragrunt run -a -- apply
+   cd ../observability                         && terragrunt run -a -- apply
+   cd ../platform-tools                        && terragrunt run -a -- apply
+   ```
+
+5. **Deploy operational security automation.**
+   ```bash
+   cd ../../aws-infrastructure/security-audit-automation && terragrunt apply
+   cd ../secrets-rotation-lambda                         && terragrunt apply
+   ```
+
+To destroy, reverse the order. Within `k8s-platform-tools/`:
 
 ```bash
-# 1. Configure platform variables
-cd k8s-platform-tools
-cp platform_vars.yaml.example platform_vars.yaml  # Edit with your values
-
-# 2. Bootstrap AWS infrastructure
-cd ../aws-infrastructure/state-backend && terraform init && terraform apply
-cd ../github-oidc && terragrunt apply
-cd ../external-secrets-iam && terragrunt apply
-
-# 3. Deploy platform layers (in order)
-cd ../../k8s-platform-tools/core-platform && terragrunt run -a -- apply
-cd ../service-mesh && terragrunt run -a -- apply
-cd ../security && terragrunt run -a -- apply
-cd ../observability && terragrunt run -a -- apply
-cd ../platform-tools && terragrunt run -a -- apply
-
-# 4. Deploy operational security
-cd ../../aws-infrastructure/security-audit-automation && terragrunt apply
-cd ../secrets-rotation-lambda && terragrunt apply
-```
-
-### Destroy (reverse order)
-
-```bash
-cd k8s-platform-tools
 terragrunt run -a --working-dir platform-tools -- destroy
-terragrunt run -a --working-dir observability -- destroy
-terragrunt run -a --working-dir security -- destroy
-terragrunt run -a --working-dir service-mesh -- destroy
-terragrunt run -a --working-dir core-platform -- destroy
+terragrunt run -a --working-dir observability  -- destroy
+terragrunt run -a --working-dir security       -- destroy
+terragrunt run -a --working-dir service-mesh   -- destroy
+terragrunt run -a --working-dir core-platform  -- destroy
 ```
-
----
 
 ## Configuration
 
-All platform configuration lives in **`k8s-platform-tools/platform_vars.yaml`** with three sections:
+Platform configuration is centralized in [`k8s-platform-tools/platform_vars.yaml`](k8s-platform-tools/platform_vars.yaml).
 
-| YAML Path | Components |
-|-----------|------------|
-| `Platform.Tools.<name>.inputs` | Core platform, service mesh, platform tools |
-| `Platform.Security.<name>.inputs` | Kyverno, Falco, Velero |
-| `Platform.Observability.<name>.inputs` | Compliance Scanner |
-| `common.*` | Shared values (region, VPC, EKS, tags) |
+| YAML path | Consumed by |
+| --- | --- |
+| `common.*` | All components — region, account, VPC, EKS cluster, OIDC, tags |
+| `Platform.Tools.<name>.inputs` | `core-platform/`, `service-mesh/`, `platform-tools/` |
+| `Platform.Security.<name>.inputs` | `security/` (Kyverno, Falco, Velero) |
+| `Platform.Observability.<name>.inputs` | `observability/` (Compliance Scanner) |
 
-**Key convention**: Component directory name must match the YAML key exactly (resolved via `basename(get_terragrunt_dir())`).
+The component lookup key is `basename(get_terragrunt_dir())`. **The directory name must match the YAML key exactly.**
 
-### Environment Selection
+### Environment selection
+
+Environment is selected via the `ENV` variable (default `dev`):
 
 ```bash
-ENV=dev terragrunt apply    # default
-ENV=prod terragrunt apply   # production
+ENV=qa  terragrunt apply
+ENV=prod terragrunt apply
 ```
 
-### Secrets Management
+### Secrets
 
-All sensitive values are stored in AWS Secrets Manager and referenced as:
+Sensitive values are referenced as AWS Secrets Manager paths:
+
 ```yaml
 admin_password: "aws-secretsmanager:///dev/argocd/admin-password"
 ```
 
-Secrets are synced to Kubernetes via External Secrets Operator with IRSA.
+External Secrets Operator (with IRSA) syncs them into the cluster as Kubernetes `Secret` resources.
 
----
+## CI/CD
 
-## Security Hardening
+### Active workflow
 
-### Phase 1: Foundation
+[`.github/workflows/terragrunt-plan-apply-oidc.yaml`](.github/workflows/terragrunt-plan-apply-oidc.yaml) — manually dispatched, OIDC-authenticated plan and apply pipeline.
 
-| Control | Implementation |
-|---------|---------------|
-| State encryption | S3 KMS + DynamoDB KMS with key rotation |
-| State locking | DynamoDB with prevent_destroy lifecycle |
-| CI/CD auth | GitHub OIDC federation (no long-lived keys) |
-| Secrets access | IRSA least-privilege per component |
+- **Authentication**: GitHub OIDC → AWS STS, no long-lived credentials in CI.
+- **Inputs**: `env` (`dev`/`qa`/`prod`), `action` (`plan`/`apply`).
+- **Approval gate**: `apply` requires the configured GitHub Environment to approve before running.
+- **Integrity**: Terragrunt download is verified against the upstream `SHA256SUMS`.
+- **Artifacts**: Plan output is uploaded and retained for 30 days.
 
-### Phase 2: Runtime
+### Reusable templates
 
-| Control | Implementation |
-|---------|---------------|
-| Admission control | Kyverno: approved registries, no `latest` tag, resource limits, security contexts |
-| Threat detection | Falco eBPF: privileged containers, sensitive file access, C2 connections |
-| Backup & DR | Velero: daily full, hourly critical, weekly maintenance with S3+KMS |
-| Network policies | Default-deny with explicit allow for DNS, k8s API |
+Under [`k8s-platform-tools/ci-cd-templates/`](k8s-platform-tools/ci-cd-templates/):
 
-### Phase 3: Operational
-
-| Control | Implementation |
-|---------|---------------|
-| Secrets rotation | Lambda-based monthly rotation with SNS notifications |
-| Compliance scanning | Weekly CIS 1.8 benchmarks with S3 reports |
-| Security monitoring | CloudWatch alarms: failed auth (>10/5min), privilege escalation, policy violations |
-| Security dashboard | Centralized CloudWatch dashboard |
-
----
-
-## CI/CD Integration
-
-### Main Workflow (`.github/workflows/terragrunt-plan-apply-oidc.yaml`)
-
-OIDC-authenticated pipeline with manual dispatch:
-
-```
-Workflow Dispatch → OIDC Auth → Init → Validate → Plan → [Approval] → Apply
-```
-
-| Feature | Detail |
-|---------|--------|
-| Authentication | AWS OIDC (no static credentials) |
-| Environments | dev, qa, prod (selectable) |
-| Approval | Required before apply via GitHub Issues |
-| Artifacts | Plan output stored 30 days |
-| Tools | Terraform 1.12.2, Terragrunt 1.0.0 |
-
-### Reusable Templates (`k8s-platform-tools/ci-cd-templates/`)
-
-| Template | Purpose |
-|----------|---------|
-| `terragrunt-plan-apply.yaml` | Full pipeline: TFSEC, Checkov, Infracost, drift detection |
+| File | Purpose |
+| --- | --- |
+| `terragrunt-plan-apply.yaml` | Full pipeline with TFSec, Checkov, Infracost, and drift detection |
 | `reusable-docker-build.yaml` | Multi-platform Docker builds with Trivy scanning |
-| `terragrunt-fmt-commit.yaml` | Auto-format with TFLint, PR creation |
-| `get-env-func.yaml` | Branch-to-environment mapping |
-
----
+| `terragrunt-fmt-commit.yaml` | Auto-format with TFLint and open a PR |
+| `get-env-func.yaml` | Map branch name to deployment environment |
 
 ## Operations
 
-### Monitoring
+### State management
 
 ```bash
-# Security dashboard
+terragrunt state list                        # list resources in the current component
+terragrunt state pull > state-backup.tfstate # snapshot before risky changes
+terragrunt force-unlock <LOCK_ID>            # release a stuck DynamoDB lock
+```
+
+### Verifying security controls
+
+```bash
+# CloudWatch dashboard URL
 cd aws-infrastructure/security-audit-automation && terragrunt output dashboard_url
 
-# Compliance reports
-aws s3 ls s3://<owner>-<env>-compliance-reports/
+# Compliance scanner report bucket
+aws s3 ls "s3://$(yq -r '.common.owner' k8s-platform-tools/platform_vars.yaml)-${ENV:-dev}-compliance-reports/"
 
-# Falco alerts
-kubectl logs -n falco -l app.kubernetes.io/name=falco | grep CRITICAL
+# Falco critical events (in-cluster)
+kubectl -n falco logs -l app.kubernetes.io/name=falco | grep CRITICAL
 
 # Kyverno policy reports
 kubectl get clusterpolicyreport -o yaml
@@ -286,57 +263,33 @@ kubectl get clusterpolicyreport -o yaml
 velero backup get
 ```
 
-### State Management
-
-```bash
-terragrunt state list                     # List resources
-terragrunt state pull > backup.tfstate    # Backup state
-terragrunt force-unlock <LOCK_ID>         # Unlock stuck state
-```
-
----
-
 ## Troubleshooting
 
-| Problem | Solution |
-|---------|----------|
-| State locked | `terragrunt force-unlock <LOCK_ID>` |
-| Config not applied | Verify directory name matches `platform_vars.yaml` key |
-| Module fetch fails | Check git access to `github.com/cloudon-one/k8s-platform-modules`, verify `ref=dev` exists |
-| OIDC auth fails | `aws iam list-open-id-connect-providers` and check role trust policy |
-| Policy blocks deploy | Set Kyverno to Audit: `kubectl patch clusterpolicy <name> -p '{"spec":{"validationFailureAction":"Audit"}}'` |
-| Secrets not syncing | `kubectl describe externalsecret <name> -n <namespace>` |
-| Dependency errors | Verify parent layer is deployed; check deployment order |
+| Symptom | Resolution |
+| --- | --- |
+| `Error acquiring the state lock` | `terragrunt force-unlock <LOCK_ID>` — confirm no concurrent run first |
+| Inputs from `platform_vars.yaml` not applied | Directory `basename` must match the YAML key exactly |
+| Remote module fetch fails | Verify Git/SSH access to `github.com/cloudon-one/k8s-platform-modules` and that `ref=dev` exists |
+| `Could not assume role` in GitHub Actions | Check OIDC provider thumbprint, role trust policy `sub` claim, and the requested `aud` |
+| Kyverno blocks a deployment | Inspect `kubectl get clusterpolicyreport`; if intentional override, set the offending policy's `validationFailureAction` to `Audit` |
+| ExternalSecret not syncing | `kubectl describe externalsecret <name> -n <namespace>` — usually IRSA scope or secret path |
+| Dependency error during `apply` | The named dependency hasn't been applied yet; deploy parent layers first |
 
----
+## Further reading
 
-## Documentation
-
-| Document | Description |
-|----------|-------------|
-| [Security Review](./SECURITY_REVIEW.md) | Initial security audit findings |
-| [Security Implementation Plan](./SECURITY_IMPLEMENTATION_PLAN.md) | Complete security roadmap |
-| [Phase 1 Deployment](./PHASE1_FOUNDATION_SECURITY_DEPLOYMENT.md) | Foundation security guide |
-| [Phase 2 Deployment](./PHASE2_SECURITY_DEPLOYMENT.md) | Runtime security guide |
-| [Phase 3 Deployment](./PHASE3_OPERATIONAL_SECURITY_DEPLOYMENT.md) | Operational security guide |
-| [IaC Summary](./INFRASTRUCTURE_AS_CODE_SUMMARY.md) | Infrastructure as Code overview |
-
----
+- [`INFRASTRUCTURE_AS_CODE_SUMMARY.md`](./INFRASTRUCTURE_AS_CODE_SUMMARY.md) — IaC design overview and conventions.
+- [`SECURITY_REVIEW.md`](./SECURITY_REVIEW.md) — initial security audit findings.
+- [`SECURITY_IMPLEMENTATION_PLAN.md`](./SECURITY_IMPLEMENTATION_PLAN.md) — phased hardening roadmap.
+- Phase deployment guides: [Phase 1](./PHASE1_FOUNDATION_SECURITY_DEPLOYMENT.md) · [Phase 2](./PHASE2_SECURITY_DEPLOYMENT.md) · [Phase 3](./PHASE3_OPERATIONAL_SECURITY_DEPLOYMENT.md).
 
 ## Contributing
 
-1. Fork the repository
-2. Create feature branch (`git checkout -b feature/my-feature`)
-3. Follow existing Terragrunt/Terraform patterns
-4. Update `platform_vars.yaml` for configuration changes
-5. Open a Pull Request
-
----
+1. Fork and create a feature branch.
+2. Match existing Terragrunt and Terraform patterns; do not introduce new layout conventions without discussion.
+3. Configuration changes belong in `k8s-platform-tools/platform_vars.yaml`, not in component `terragrunt.hcl` files.
+4. Run `terragrunt hcl format`, `terraform fmt -recursive`, and the scanners in `ci-cd-templates/terragrunt-plan-apply.yaml` locally before opening a PR.
+5. PRs must pass the OIDC plan workflow before merge.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
-
----
-
-<p align="center"><b>Built for production Kubernetes deployments</b></p>
+[MIT](./LICENSE).
